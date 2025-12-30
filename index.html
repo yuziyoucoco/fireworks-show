@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2026新年顺意 - 终极修复版</title>
+    <style>
+        body {
+            /* --- 背景图 (使用网络图确保立刻显示) --- */
+            background-image: url('background.png'); 
+            
+            background-size: cover; 
+            background-position: center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
+            
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh; /* 适配 Safari 地址栏 */
+            
+            background-color: #000;
+            touch-action: none;
+            
+            font-family: 'Microsoft YaHei', sans-serif;
+            -webkit-user-select: none;
+            user-select: none; 
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            /* 关键：确保 Canvas 本身背景透明 */
+            background: transparent;
+        }
+        
+        #new-year-title {
+            position: absolute;
+            top: calc(10% + env(safe-area-inset-top)); 
+            width: 100%;
+            text-align: center;
+            font-size: 2.5em;
+            font-weight: bold;
+            color: #ffffff; 
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.7), 0 0 20px rgba(255, 255, 255, 0.5);
+            pointer-events: none;
+            z-index: 5;
+            letter-spacing: 2px;
+        }
+
+        #controls {
+            position: absolute;
+            width: 100%;
+            pointer-events: none;
+            z-index: 10;
+            display: flex;
+            justify-content: center; 
+            padding: 0;
+            box-sizing: border-box;
+            opacity: 0;
+            transition: opacity 1s;
+            bottom: calc(20px + env(safe-area-inset-bottom)); 
+        }
+
+        .hud-container {
+            background: rgba(0, 0, 0, 0.6); 
+            padding: 8px 10px; 
+            border-radius: 16px;
+            pointer-events: auto;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            
+            display: flex;
+            flex-wrap: nowrap; 
+            overflow-x: auto; 
+            justify-content: flex-start; 
+            
+            max-width: 92%;
+            backdrop-filter: blur(4px); 
+            
+            -webkit-overflow-scrolling: touch; 
+            scrollbar-width: none; 
+        }
+        .hud-container::-webkit-scrollbar { display: none; }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.15);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            padding: 10px 18px; 
+            margin: 0 4px; 
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 15px; 
+            font-weight: bold;
+            outline: none;
+            flex: 0 0 auto; 
+            white-space: nowrap; 
+            box-shadow: 0 0 5px rgba(255,255,255,0.2); 
+        }
+        .btn:active {
+            background: rgba(255, 255, 255, 0.5);
+            transform: scale(0.95);
+        }
+        
+        #start-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.85);
+            z-index: 999;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            text-align: center;
+            cursor: pointer;
+        }
+
+        @media (max-width: 768px) {
+            #new-year-title { font-size: 1.8em; }
+            .btn { padding: 8px 14px; font-size: 14px; }
+        }
+    </style>
+</head>
+<body>
+
+
+    <div id="start-overlay" onclick="startExperience()">
+        <h1>🎆 2026 新年庆典 🎵</h1>
+        <p>点击屏幕开启烟花秀</p>
+    </div>
+
+    <div id="controls">
+        <div class="hud-container">
+            <button class="btn" onclick="startShow('fan')">🌟 五福临门</button>
+            <button class="btn" onclick="startShow('rapid')">🚀 步步高升</button>
+            <button class="btn" onclick="startShow('cross')">⚔️ 双龙戏珠</button>
+            <button class="btn" onclick="startShow('waterfall')">🌊 金玉满堂</button>
+            <button class="btn" onclick="startShow('finale')">🎆 恭喜发财</button>
+        </div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+
+
+
+    <audio id="src-bgm" loop preload="auto"><source src="bgm.mp3" type="audio/mpeg"></audio>
+    
+    <audio id="src-launch" preload="auto"><source src="launch.mp3" type="audio/mpeg"></audio>
+    
+    <audio id="src-explode" preload="auto"><source src="boom.mp3" type="audio/mpeg"></audio>
+
+<script>
+    // --- 1. 设备检测 ---
+    const isMobile = window.innerWidth < 768;
+    const config = {
+        particleCount: isMobile ? 30 : 100,
+        waterfallCount: isMobile ? 60 : 180,
+        finaleCount: isMobile ? 80 : 250,
+        trailLength: isMobile ? 2 : 3,
+        launchInterval: isMobile ? 300 : 150, 
+        bgmVolume: 0.6
+    };
+
+    // --- 2. 稳健音频系统 ---
+    const audioCtx = {
+        started: false,
+        bgm: document.getElementById('src-bgm'),
+        launchPool: [],
+        explodePool: [],
+        launchLimit: isMobile ? 5 : 10,
+        explodeLimit: isMobile ? 8 : 20,
+        launchIdx: 0,
+        explodeIdx: 0
+    };
+
+    function initAudioSystem() {
+        const launchNode = document.getElementById('src-launch');
+        // 【已修复 BUG】这里之前 ID 写错了，导致程序崩溃
+        const explodeNode = document.getElementById('src-explode'); 
+
+        for (let i = 0; i < audioCtx.launchLimit; i++) {
+            let a = launchNode.cloneNode(true);
+            a.volume = 0.3;
+            audioCtx.launchPool.push(a);
+        }
+        for (let i = 0; i < audioCtx.explodeLimit; i++) {
+            let a = explodeNode.cloneNode(true);
+            a.volume = 0.5;
+            audioCtx.explodePool.push(a);
+        }
+        
+        audioCtx.bgm.volume = config.bgmVolume;
+    }
+
+    function playPoolSound(type) {
+        if (!audioCtx.started) return;
+        let pool, idx, limit;
+        
+        if (type === 'launch') {
+            pool = audioCtx.launchPool;
+            idx = audioCtx.launchIdx;
+            limit = audioCtx.launchLimit;
+            audioCtx.launchIdx = (audioCtx.launchIdx + 1) % limit;
+        } else {
+            pool = audioCtx.explodePool;
+            idx = audioCtx.explodeIdx;
+            limit = audioCtx.explodeLimit;
+            audioCtx.explodeIdx = (audioCtx.explodeIdx + 1) % limit;
+        }
+
+        const player = pool[idx];
+        player.currentTime = 0;
+        player.play().catch(() => {});
+    }
+
+    function startExperience() {
+        if (!audioCtx.started) {
+            initAudioSystem();
+            
+            document.getElementById('start-overlay').style.display = 'none';
+            document.getElementById('controls').style.opacity = '1';
+            
+            audioCtx.bgm.play().catch(e => console.log("BGM play failed", e));
+
+            setInterval(() => {
+                if (audioCtx.started && audioCtx.bgm.paused) {
+                    audioCtx.bgm.play().catch(() => {});
+                }
+            }, 2000);
+
+            audioCtx.started = true;
+            loop(); 
+        }
+    }
+
+    // --- 3. 绘图逻辑 ---
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    let cw = window.innerWidth;
+    let ch = window.innerHeight;
+    canvas.width = cw;
+    canvas.height = ch;
+
+    const fireworks = [];
+    const particles = [];
+    let hue = 120;
+    let limiterTotal = isMobile ? 10 : 5; 
+    let limiterTick = 0;
+    let timerTotal = config.launchInterval; 
+    let timerTick = 0;
+    let mousedown = false;
+    let mx, my;
+
+    function random(min, max) { return Math.random() * (max - min) + min; }
+    function calculateDistance(p1x, p1y, p2x, p2y) { return Math.sqrt(Math.pow(p1x - p2x, 2) + Math.pow(p1y - p2y, 2)); }
+
+    class Firework {
+        constructor(sx, sy, tx, ty, specialType = null) {
+            this.x = sx; this.y = sy; this.sx = sx; this.sy = sy;
+            this.tx = tx; this.ty = ty;
+            this.distanceToTarget = calculateDistance(sx, sy, tx, ty);
+            this.distanceTraveled = 0;
+            this.coordinates = [];
+            this.coordinateCount = config.trailLength;
+            while(this.coordinateCount--) { this.coordinates.push([this.x, this.y]); }
+            this.angle = Math.atan2(ty - sy, tx - sx);
+            this.speed = 1.3; 
+            this.acceleration = 1.03; 
+            this.brightness = random(50, 80); 
+            this.targetRadius = 1;
+            this.specialType = specialType;
+            playPoolSound('launch');
+        }
+        update(index) {
+            this.coordinates.pop();
+            this.coordinates.unshift([this.x, this.y]);
+            if(this.targetRadius < 8) this.targetRadius += 0.3; else this.targetRadius = 1;
+            this.speed *= this.acceleration;
+            let vx = Math.cos(this.angle) * this.speed;
+            let vy = Math.sin(this.angle) * this.speed;
+            this.distanceTraveled = calculateDistance(this.sx, this.sy, this.x + vx, this.y + vy);
+            if(this.distanceTraveled >= this.distanceToTarget) {
+                playPoolSound('explode');
+                createParticles(this.tx, this.ty, this.specialType);
+                fireworks.splice(index, 1);
+            } else { this.x += vx; this.y += vy; }
+        }
+        draw() {
+            ctx.beginPath();
+            ctx.moveTo(this.coordinates[this.coordinates.length - 1][0], this.coordinates[this.coordinates.length - 1][1]);
+            ctx.lineTo(this.x, this.y);
+            let trailHue = hue;
+            if(this.specialType === 'waterfall') trailHue = 45; 
+            if(this.specialType === 'finale') trailHue = random(0, 360); 
+            ctx.strokeStyle = 'hsl(' + trailHue + ', 100%, ' + this.brightness + '%)';
+            ctx.stroke();
+        }
+    }
+
+    class Particle {
+        constructor(x, y, type) {
+            this.x = x; this.y = y; this.type = type;
+            this.coordinates = [];
+            let trailCount = isMobile ? Math.floor(random(2, 4)) : Math.floor(random(5, 10));
+            this.coordinateCount = trailCount;
+            while(this.coordinateCount--) { this.coordinates.push([this.x, this.y]); }
+            this.angle = random(0, Math.PI * 2);
+            this.speed = random(1, 14); 
+            this.friction = 0.95; 
+            this.gravity = 0.8; 
+            this.hue = random(hue - 20, hue + 20);
+            this.brightness = random(50, 90); 
+            this.alpha = 1;
+            this.decay = random(0.01, 0.02); 
+            
+            if (type === 'waterfall') {
+                this.hue = random(40, 50); this.gravity = 1.3; this.friction = 0.94; this.speed = random(1, 5); 
+                this.decay = random(0.008, 0.015); this.brightness = random(60, 90);
+            }
+            if (type === 'finale') {
+                 this.hue = random(0, 360); this.speed = random(5, 20); this.decay = random(0.01, 0.02); this.gravity = 0.7;
+            }
+        }
+        update(index) {
+            this.coordinates.pop();
+            this.coordinates.unshift([this.x, this.y]);
+            this.speed *= this.friction;
+            this.x += Math.cos(this.angle) * this.speed;
+            this.y += Math.sin(this.angle) * this.speed + this.gravity;
+            this.alpha -= this.decay;
+            if (this.type === 'waterfall' && Math.random() > 0.9) { this.brightness = random(80, 100); }
+            if(this.alpha <= this.decay) { particles.splice(index, 1); }
+        }
+        draw() {
+            ctx.beginPath();
+            ctx.moveTo(this.coordinates[this.coordinates.length - 1][0], this.coordinates[this.coordinates.length - 1][1]);
+            ctx.lineTo(this.x, this.y);
+            ctx.lineWidth = this.type === 'waterfall' ? 1.5 : 1;
+            ctx.strokeStyle = 'hsla(' + this.hue + ', 100%, ' + this.brightness + '%, ' + this.alpha + ')';
+            ctx.stroke();
+        }
+    }
+
+    function createParticles(x, y, type) {
+        let particleCount = config.particleCount;
+        if(type === 'waterfall') particleCount = config.waterfallCount;
+        if(type === 'finale') particleCount = config.finaleCount;
+        while(particleCount--) { particles.push(new Particle(x, y, type)); }
+    }
+
+    function loop() {
+        if(!audioCtx.started) return; 
+        requestAnimationFrame(loop);
+        
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.2)'; 
+        ctx.fillRect(0, 0, cw, ch);
+        
+        ctx.globalCompositeOperation = 'lighter'; 
+        
+        let i = fireworks.length;
+        while(i--) { fireworks[i].draw(); fireworks[i].update(i); }
+        let j = particles.length;
+        while(j--) { particles[j].draw(); particles[j].update(j); }
+        
+        if(timerTick >= timerTotal) {
+            if(!mousedown) {
+                let rangeX = isMobile ? random(cw*0.2, cw*0.8) : random(cw*0.1, cw*0.9);
+                fireworks.push(new Firework(cw / 2, ch, rangeX, random(ch*0.1, ch*0.5)));
+                timerTick = 0;
+            }
+        } else { timerTick++; }
+        
+        if(limiterTick >= limiterTotal) {
+            if(mousedown) {
+                fireworks.push(new Firework(cw / 2, ch, mx, my));
+                limiterTick = 0;
+            }
+        } else { limiterTick++; }
+        hue += 0.5;
+    }
+
+    function startShow(type) {
+        if(!audioCtx.started) return;
+        timerTick = 0; 
+        let multiplier = isMobile ? 0.6 : 1;
+
+        if (type === 'fan') {
+            let count = 5; let spacing = cw / (count + 1);
+            for (let i = 1; i <= count; i++) { setTimeout(() => { fireworks.push(new Firework(cw/2, ch, spacing * i, ch * 0.3)); }, i * 150); }
+        } 
+        else if (type === 'rapid') {
+            let count = Math.floor(10 * multiplier);
+            for (let i = 0; i < count; i++) { setTimeout(() => { fireworks.push(new Firework(random(cw*0.2, cw*0.8), ch, random(cw*0.1, cw*0.9), random(ch*0.1, ch*0.7))); }, i * 200); }
+        }
+        else if (type === 'cross') {
+             fireworks.push(new Firework(0, ch, cw * 0.8, ch * 0.3)); 
+             fireworks.push(new Firework(cw, ch, cw * 0.2, ch * 0.3)); 
+             setTimeout(() => { fireworks.push(new Firework(cw/2, ch, cw/2, ch * 0.2, 'finale')); }, 1000); 
+        }
+        else if (type === 'waterfall') {
+            fireworks.push(new Firework(cw/2, ch, cw/2, ch * 0.2, 'waterfall'));
+            setTimeout(() => fireworks.push(new Firework(cw/3, ch, cw/3, ch * 0.3, 'waterfall')), 600);
+            setTimeout(() => fireworks.push(new Firework(cw/1.5, ch, cw/1.5, ch * 0.3, 'waterfall')), 1200);
+        }
+        else if (type === 'finale') {
+            fireworks.push(new Firework(cw/2, ch, cw/2, ch*0.2, 'finale'));
+            setTimeout(() => {
+                fireworks.push(new Firework(cw*0.2, ch, cw*0.2, ch*0.3, 'finale'));
+                fireworks.push(new Firework(cw*0.8, ch, cw*0.8, ch*0.3, 'finale'));
+            }, 400);
+            setTimeout(() => {
+                 fireworks.push(new Firework(cw*0.35, ch, cw*0.35, ch*0.15, 'finale'));
+                 fireworks.push(new Firework(cw*0.65, ch, cw*0.65, ch*0.15, 'finale'));
+            }, 800);
+        }
+    }
+
+    canvas.addEventListener('mousemove', (e) => { mx = e.clientX; my = e.clientY; });
+    canvas.addEventListener('mousedown', (e) => { e.preventDefault(); mousedown = true; });
+    canvas.addEventListener('mouseup', (e) => { e.preventDefault(); mousedown = false; });
+    canvas.addEventListener('touchstart', (e) => { if(e.target.className === 'btn') return; e.preventDefault(); mousedown = true; mx = e.touches[0].pageX; my = e.touches[0].pageY; }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); mx = e.touches[0].pageX; my = e.touches[0].pageY; }, { passive: false });
+    canvas.addEventListener('touchend', (e) => { e.preventDefault(); mousedown = false; }, { passive: false });
+    
+    window.addEventListener('resize', () => { cw = window.innerWidth; ch = window.innerHeight; canvas.width = cw; canvas.height = ch; });
+
+</script>
+</body>
+</html>
